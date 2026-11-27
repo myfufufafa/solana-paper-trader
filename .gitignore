@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+config.json
+state-paper.json
+trades-paper.csv
+logs/
+.venv/
+venv/

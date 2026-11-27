@@ -1,0 +1,96 @@
+# solana-paper-trader
+
+Paper-trade newly listed Solana memecoins at live prices — no wallet, no
+private key, no real money. A clean, stdlib-only extraction of the paper
+engine from a live Jupiter trading bot that ran on Solana mainnet in
+November 2026 (paper + real modes). This repo is the **paper half only**:
+every fill is simulated at live Dexscreener prices with 0.3% slippage
+and ~$0.0004 network fee per fill, so paper results don't look better
+than reality.
+
+## Strategy (v3)
+
+New-coin momentum, small and disciplined:
+
+- **Discovery** — Dexscreener's 30 newest profiled tokens, filtered to
+  Solana pairs ≤24h old, market cap $5k–$500k, 24h volume ≥$1k, with a
+  social footprint; rejects tokens that already pumped >100% in 1h or
+  moved >10% in 5 minutes (buying the top is how you become exit
+  liquidity).
+- **Safety audit (before every buy)** — on-chain mint check via Solana
+  RPC + RugCheck: freeze authority, dangerous Token-2022 extensions
+  (transfer hook, permanent delegate, transfer fee…), mint authority,
+  top-holder concentration, creator rug history.
+- **Exits** — TP1 +25% sells 50%, runner sells all at +50% or on a
+  trailing stop back to +20%; stop-loss −15%; rug signals (crash >10%
+  in one poll, or pair liquidity −40% since buy) sell everything at
+  once; 24h timeout.
+- **Discipline gates** — 2 consecutive losses → 24h no-entry cooldown;
+  3 losses in a day → stop entries for the day. Gates persist across
+  restarts (a restart once wiped a cooldown and the bot bought 2 rugs).
+
+## What this is NOT
+
+- Not financial advice. Paper results are not a promise of real profit;
+  the original bot's real-money P&L was negative (−$0.47 over its first
+  days at $1/trade — fees eat small trades alive).
+- Not a rug detector. The audit is a heuristic screen: it catches
+  classic patterns, not intent. A token named "RUGSEM" once passed the
+  filter because its numbers looked fine.
+- Don't claim the strategy is "validated" before 30+ paper trades —
+  every trade is journaled to CSV for that review.
+
+## Quick start
+
+```bash
+cp config.example.json config.json   # edit thresholds if you like
+python3 run.py --self-test           # logic tests, no network
+python3 run.py --scan-once          # one live discovery scan
+python3 run.py --demo                # scan, buy $1 (paper), sell at once
+python3 run.py --iterations 3        # 3 poll cycles, then stop
+python3 run.py                       # loop forever (30s poll)
+```
+
+Python 3.10+, no dependencies — only the standard library plus `curl`
+(for chunked HTTP responses that `urllib` chokes on behind some proxies).
+Logs to `logs/bot.log`, trades to `trades-paper.csv`, discipline state to
+`state-paper.json`.
+
+## Layout
+
+| Module | What it does |
+| --- | --- |
+| `paper_trader/strategy.py` | Entry/exit rules + discipline gates |
+| `paper_trader/paper.py` | Paper wallet: cash, positions, slippage, fees |
+| `paper_trader/discovery.py` | New-token scan + filter (Dexscreener) |
+| `paper_trader/audit.py` | On-chain mint audit + RugCheck (fail-open on RPC failure, fail-closed on bad mint) |
+| `paper_trader/prices.py` | Live USD prices, median across pairs (one pool can lie) |
+| `paper_trader/regime.py` | SOL 24h change as a market-regime gate |
+| `paper_trader/http.py` | `curl` GET JSON with retries + `urllib` fallback |
+| `paper_trader/state.py` | Atomic JSON state (gates survive restarts) |
+| `paper_trader/journal.py` | CSV trade journal |
+
+## Tests
+
+```bash
+python3 run.py --self-test
+# or: python3 -m unittest discover -s tests -v
+```
+
+43 tests, all offline (fixtures only). Live smoke test: `--scan-once`
+against Dexscreener + a `--demo` buy/sell round-trip.
+
+## Known findings (from the live bot, Nov 2026)
+
+- Jupiter Quote API was unreachable from this VM (connection closed, no
+  response) while Dexscreener and Solana public RPC worked — prices here
+  come from Dexscreener, not Jupiter.
+- Dexscreener returns *all* pairs containing a mint; a single pool can
+  report a wild price (BONK/Meteora once reported 0.01114 vs ~0.00000217
+  real). Median across pairs fixes it.
+- Pump.fun tokens on the bonding curve use Token-2022 with only the
+  metadata extension — Token-2022 alone is not a rejection signal.
+
+## License
+
+MIT — see `LICENSE`.
