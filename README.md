@@ -45,6 +45,7 @@ New-coin momentum, small and disciplined:
 ```bash
 cp config.example.json config.json   # edit thresholds if you like
 python3 run.py --self-test           # logic tests, no network
+python3 run.py --report              # journal performance report
 python3 run.py --scan-once          # one live discovery scan
 python3 run.py --demo                # scan, buy $1 (paper), sell at once
 python3 run.py --iterations 3        # 3 poll cycles, then stop
@@ -69,6 +70,7 @@ Logs to `logs/bot.log`, trades to `trades-paper.csv`, discipline state to
 | `paper_trader/http.py` | `curl` GET JSON with retries + `urllib` fallback |
 | `paper_trader/state.py` | Atomic JSON state (gates survive restarts) |
 | `paper_trader/journal.py` | CSV trade journal |
+| `paper_trader/report.py` | Journal performance report (fail-closed parse, per-position PnL) |
 
 ## Tests
 
@@ -77,8 +79,25 @@ python3 run.py --self-test
 # or: python3 -m unittest discover -s tests -v
 ```
 
-43 tests, all offline (fixtures only). Live smoke test: `--scan-once`
+56 tests, all offline (fixtures only). Live smoke test: `--scan-once`
 against Dexscreener + a `--demo` buy/sell round-trip.
+
+## Journal report
+
+```bash
+python3 run.py --report trades-paper.csv            # text
+python3 run.py --report trades-paper.csv --report-format json
+```
+
+Parses the journal strictly (exact header, validated rows, line numbers
+in errors) and reports per **closed position** — a TP1 partial sell
+plus the runner exit is one trade, not two: win rate, realized PnL,
+expectancy, profit factor, max drawdown of the cumulative curve,
+consecutive-loss streak, exit-reason counts, and still-open positions.
+Below 30 closed positions the verdict is `insufficient_sample` — the
+"don't claim validated" rule above, enforced in code. A sell with no
+matching open quantity is an error, never silently dropped. See
+`examples/journal-sample.csv` + `examples/report-sample.txt` (fictional).
 
 ## Known findings (from the live bot, Nov 2026)
 

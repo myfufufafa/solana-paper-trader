@@ -31,6 +31,8 @@ from paper_trader.discovery import fetch_pair_stats, scan_new_coins  # noqa: E40
 from paper_trader.journal import log_trade  # noqa: E402
 from paper_trader.paper import PaperWallet  # noqa: E402
 from paper_trader.prices import token_prices_usd  # noqa: E402
+from paper_trader.report import (  # noqa: E402
+    JournalError, parse_journal, render_text, summarize)
 from paper_trader.regime import regime_check  # noqa: E402
 from paper_trader.state import load_state, save_state  # noqa: E402
 from paper_trader.strategy import NewCoinStrategy  # noqa: E402
@@ -121,6 +123,7 @@ class Trader:
                 self.wallet, prices, now, liq):
             pos = self.wallet.positions[mint]
             change = (prices[mint] / pos["entry"] - 1) * 100
+            qty_sold = pos["qty"] * frac  # before sell() mutates qty
             pnl, fill = self.wallet.sell(mint, prices[mint], now, frac)
             self.strategy.note_close(pnl, now)
             self.log.info("SELL %s %+.2f%% %s pnl=$%.4f",
@@ -128,7 +131,7 @@ class Trader:
             log_trade(self.cfg.get("journal_file", "trades-paper.csv"),
                       {"ts": int(now), "mode": "paper", "side": "SELL",
                        "mint": mint, "symbol": pos.get("symbol", ""),
-                       "qty": pos["qty"] * frac, "price_usd": fill,
+                       "qty": qty_sold, "price_usd": fill,
                        "sol": "", "pnl_usd": pnl, "why": why})
             self.save()
 
@@ -200,10 +203,28 @@ def main():
     ap.add_argument("--scan-once", action="store_true")
     ap.add_argument("--demo", action="store_true")
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("--report", nargs="?", const="trades-paper.csv",
+                    metavar="JOURNAL",
+                    help="performance report from a journal CSV "
+                         "(default trades-paper.csv), no network")
+    ap.add_argument("--report-format", choices=("text", "json"),
+                    default="text")
     args = ap.parse_args()
 
     if args.self_test:
         return self_test()
+
+    if args.report:
+        try:
+            summary = summarize(parse_journal(args.report))
+        except (OSError, JournalError) as e:
+            print(f"report failed: {e}", file=sys.stderr)
+            return 1
+        if args.report_format == "json":
+            print(json.dumps(summary, indent=2))
+        else:
+            print(render_text(summary), end="")
+        return 0
 
     cfg = load_config(args.config)
     log = setup_logging(cfg.get("loop", {}).get("log_file"))

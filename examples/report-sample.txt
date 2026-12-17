@@ -1,0 +1,10 @@
+Paper journal report
+  buys 3  sells 4  closed positions 2  open 1
+  wins 1  losses 1  breakeven 0  win rate 50.0%
+  realized PnL $+0.2238  expectancy/position $+0.1119
+  gross profit $+0.3742  gross loss $-0.1504  profit factor 2.488
+  avg win $+0.3742  avg loss $-0.1504  best $+0.3742  worst $-0.1504
+  max drawdown $0.1504  max consecutive losses 1
+  exits: SL x1, TP1 x2, TP2 x1
+  open: EXC qty 50 realized $+0.1246
+  verdict: insufficient_sample — 2/30 closed positions; do not claim the strategy is validated
