@@ -33,6 +33,8 @@ from paper_trader.paper import PaperWallet  # noqa: E402
 from paper_trader.prices import token_prices_usd  # noqa: E402
 from paper_trader.report import (  # noqa: E402
     JournalError, parse_journal, render_text, summarize)
+from paper_trader.review import (  # noqa: E402
+    compare_journals, render_compare_text)
 from paper_trader.regime import regime_check  # noqa: E402
 from paper_trader.state import load_state, save_state  # noqa: E402
 from paper_trader.strategy import NewCoinStrategy  # noqa: E402
@@ -124,8 +126,15 @@ class Trader:
             pos = self.wallet.positions[mint]
             change = (prices[mint] / pos["entry"] - 1) * 100
             qty_sold = pos["qty"] * frac  # before sell() mutates qty
+            prior_realized = pos.get("realized_pnl_usd", 0.0)
             pnl, fill = self.wallet.sell(mint, prices[mint], now, frac)
-            self.strategy.note_close(pnl, now)
+            if mint not in self.wallet.positions:
+                # Position fully closed: gates judge the NET result
+                # (TP1 + runner), not each sell event. A TP1 win must
+                # not reset the loss streak early, and a runner loss
+                # after a bigger TP1 win is not a losing trade.
+                self.strategy.note_close(
+                    round(prior_realized + pnl, 4), now)
             self.log.info("SELL %s %+.2f%% %s pnl=$%.4f",
                           pos.get("symbol", mint[:8]), change, why, pnl)
             log_trade(self.cfg.get("journal_file", "trades-paper.csv"),
@@ -209,6 +218,10 @@ def main():
                          "(default trades-paper.csv), no network")
     ap.add_argument("--report-format", choices=("text", "json"),
                     default="text")
+    ap.add_argument("--compare-journals", nargs=2,
+                    metavar=("BEFORE", "AFTER"),
+                    help="compare two journal snapshots: append-only "
+                         "growth vs rewritten history, no network")
     args = ap.parse_args()
 
     if args.self_test:
@@ -224,6 +237,20 @@ def main():
             print(json.dumps(summary, indent=2))
         else:
             print(render_text(summary), end="")
+        return 0
+
+    if args.compare_journals:
+        try:
+            result = compare_journals(
+                parse_journal(args.compare_journals[0]),
+                parse_journal(args.compare_journals[1]))
+        except (OSError, JournalError) as e:
+            print(f"compare failed: {e}", file=sys.stderr)
+            return 1
+        if args.report_format == "json":
+            print(json.dumps(result, indent=2))
+        else:
+            print(render_compare_text(result), end="")
         return 0
 
     cfg = load_config(args.config)

@@ -1,0 +1,5 @@
+Paper journal review compare
+  verdict: append_only — all 7 earlier rows unchanged; 3 new row(s) appended (1 buy(s), 2 sell(s))
+  before: 7 rows, closed 2, open 1, realized $+0.2238, verdict insufficient_sample
+  after: 10 rows, closed 4, open 0, realized $+0.4476, verdict insufficient_sample
+  delta: closed +2, realized $+0.2238, wins +1, losses +1, open -1

@@ -46,6 +46,7 @@ New-coin momentum, small and disciplined:
 cp config.example.json config.json   # edit thresholds if you like
 python3 run.py --self-test           # logic tests, no network
 python3 run.py --report              # journal performance report
+python3 run.py --compare-journals old.csv trades-paper.csv  # history check
 python3 run.py --scan-once          # one live discovery scan
 python3 run.py --demo                # scan, buy $1 (paper), sell at once
 python3 run.py --iterations 3        # 3 poll cycles, then stop
@@ -71,6 +72,7 @@ Logs to `logs/bot.log`, trades to `trades-paper.csv`, discipline state to
 | `paper_trader/state.py` | Atomic JSON state (gates survive restarts) |
 | `paper_trader/journal.py` | CSV trade journal |
 | `paper_trader/report.py` | Journal performance report (fail-closed parse, per-position PnL) |
+| `paper_trader/review.py` | Journal review compare: append-only growth vs rewritten history |
 
 ## Tests
 
@@ -79,7 +81,7 @@ python3 run.py --self-test
 # or: python3 -m unittest discover -s tests -v
 ```
 
-56 tests, all offline (fixtures only). Live smoke test: `--scan-once`
+67 tests, all offline (fixtures only). Live smoke test: `--scan-once`
 against Dexscreener + a `--demo` buy/sell round-trip.
 
 ## Journal report
@@ -98,6 +100,29 @@ Below 30 closed positions the verdict is `insufficient_sample` — the
 "don't claim validated" rule above, enforced in code. A sell with no
 matching open quantity is an error, never silently dropped. See
 `examples/journal-sample.csv` + `examples/report-sample.txt` (fictional).
+
+## Journal review compare
+
+```bash
+python3 run.py --compare-journals journal-last-week.csv trades-paper.csv
+python3 run.py --compare-journals a.csv b.csv --report-format json
+```
+
+A journal is evidence; a later review must not quietly rewrite it.
+This checks whether the newer journal still starts with the older
+one row-for-row exactly: `append_only` (history intact, new rows
+appended — delta of closed positions / realized PnL / wins /
+losses reported), `history_changed` (an earlier row was edited,
+removed, or reordered — first divergence named, both summaries
+kept), or `truncated` (rows vanished from the end). A rewritten
+journal that no longer summarizes (e.g. a removed BUY leaves an
+orphan SELL) is flagged with its error, not crashed on. See
+`examples/journal-sample-after.csv` + `examples/compare-sample.txt`
+(fictional).
+
+Discipline gates judge **closed positions**, not sell events: a TP1
+partial win does not reset the consecutive-loss streak early, and a
+runner loss after a bigger TP1 win is not a losing trade.
 
 ## Known findings (from the live bot, Nov 2026)
 

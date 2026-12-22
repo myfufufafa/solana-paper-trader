@@ -23,7 +23,8 @@ class PaperWallet:
             raise ValueError(f"Kas tidak cukup: butuh ${cost:.2f}, ada ${self.cash:.2f}")
         self.cash -= cost
         self.positions[mint] = {"qty": qty, "entry": fill,
-                                "cost_usd": usd, "opened_at": now}
+                                "cost_usd": usd, "opened_at": now,
+                                "realized_pnl_usd": 0.0}
         self.trades.append(("BUY", mint, qty, fill, 0.0))
         return fill, qty
 
@@ -35,6 +36,10 @@ class PaperWallet:
         proceeds = qty * fill - NET_FEE_USD
         cost_part = pos["cost_usd"] * fraction
         pnl = round(proceeds - cost_part, 4)
+        # Net PnL of the whole position so far (TP1 + runner): the
+        # discipline gates judge closed positions, not sell events.
+        pos["realized_pnl_usd"] = round(
+            pos.get("realized_pnl_usd", 0.0) + pnl, 4)
         self.cash += proceeds
         if fraction >= 1.0:
             self.positions.pop(mint)
