@@ -261,6 +261,7 @@ def main():
         print(f"checked {len(checked)}, passed {len(cands)}")
         for c in cands:
             print(f"  {c.get('symbol')} {c['mint'][:12]}.. "
+                  f"score={c.get('score', 0):.2f}/10 "
                   f"mcap=${c.get('mcap') or 0:,.0f} "
                   f"vol24=${c.get('vol24') or 0:,.0f} "
                   f"age={c.get('age_h') or 0:.1f}h")

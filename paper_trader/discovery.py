@@ -15,6 +15,7 @@ import time
 
 from paper_trader.audit import audit_token
 from paper_trader.http import get_json
+from paper_trader.ranking import rank_candidates
 
 PROFILES_URL = "https://api.dexscreener.com/token-profiles/latest/v1"
 TOKENS_URL = "https://api.dexscreener.com/latest/dex/tokens/{}"
@@ -109,20 +110,44 @@ def passes_filter(profile, stats, cfg):
 def scan_new_coins(cfg, limit=10):
     """Satu putaran discovery: kembalikan kandidat lolos + ringkasan cek.
 
-    Lolos filter Dexscreener -> audit on-chain (skill meme-coin-audit):
-    freeze/mint authority + Token-2022 + supply. Audit gagal -> tolak.
+    Pipeline: filter Dexscreener -> ranking (skor rubrik, threshold,
+    dedup mint, kuota per-dex; lihat ranking.py) -> audit on-chain
+    dalam urutan ranking sampai ``limit`` kandidat lolos audit.
+    Anggaran audit (RPC + RugCheck per kandidat) dipakai untuk
+    kandidat terbaik dulu, bukan yang datang duluan.
     """
-    cands, checked = [], []
+    passed, checked = [], []
     for prof in fetch_latest_profiles():
         stats = fetch_pair_stats(prof["mint"])
         ok, why = passes_filter(prof, stats, cfg)
         if ok:
-            ok2, why2 = audit_token(prof["mint"], stats["dex"])
-            if not ok2:
-                ok, why = False, f"audit: {why2}"
-        checked.append((prof["mint"], (stats or {}).get("symbol"), why))
-        if ok:
-            cands.append({"mint": prof["mint"], **stats})
+            passed.append({"mint": prof["mint"], **stats})
+        else:
+            checked.append((prof["mint"], (stats or {}).get("symbol"),
+                            why))
+    ranked, summary = rank_candidates(passed, cfg)
+    ranked_mints = {c["mint"] for c in ranked}
+    seen = set()
+    for cand in passed:
+        if cand["mint"] in seen:
+            checked.append((cand["mint"], cand.get("symbol"),
+                            "duplikat mint (digabung)"))
+        elif cand["mint"] not in ranked_mints:
+            checked.append((cand["mint"], cand.get("symbol"),
+                            "di bawah threshold/kuota ranking"))
+        seen.add(cand["mint"])
+    cands = []
+    for cand in ranked:
         if len(cands) >= limit:
-            break
+            checked.append((cand["mint"], cand.get("symbol"),
+                            f"di luar limit audit (skor {cand['score']:.2f})"))
+            continue
+        ok, why = audit_token(cand["mint"], cand["dex"])
+        if ok:
+            cands.append(cand)
+            checked.append((cand["mint"], cand.get("symbol"),
+                            f"lolos (skor {cand['score']:.2f})"))
+        else:
+            checked.append((cand["mint"], cand.get("symbol"),
+                            f"audit: {why}"))
     return cands, checked

@@ -65,6 +65,7 @@ Logs to `logs/bot.log`, trades to `trades-paper.csv`, discipline state to
 | `paper_trader/strategy.py` | Entry/exit rules + discipline gates |
 | `paper_trader/paper.py` | Paper wallet: cash, positions, slippage, fees |
 | `paper_trader/discovery.py` | New-token scan + filter (Dexscreener) |
+| `paper_trader/ranking.py` | Candidate ranking: rubric score, threshold, mint dedup, per-dex quota |
 | `paper_trader/audit.py` | On-chain mint audit + RugCheck (fail-open on RPC failure, fail-closed on bad mint) |
 | `paper_trader/prices.py` | Live USD prices, median across pairs (one pool can lie) |
 | `paper_trader/regime.py` | SOL 24h change as a market-regime gate |
@@ -81,7 +82,7 @@ python3 run.py --self-test
 # or: python3 -m unittest discover -s tests -v
 ```
 
-67 tests, all offline (fixtures only). Live smoke test: `--scan-once`
+82 tests, all offline (fixtures only). Live smoke test: `--scan-once`
 against Dexscreener + a `--demo` buy/sell round-trip.
 
 ## Journal report
@@ -123,6 +124,32 @@ orphan SELL) is flagged with its error, not crashed on. See
 Discipline gates judge **closed positions**, not sell events: a TP1
 partial win does not reset the consecutive-loss streak early, and a
 runner loss after a bigger TP1 win is not a losing trade.
+
+## Candidate ranking
+
+Discovery used to return filter-passing candidates in profile order
+(newest first) and stop at the limit — a barely-passing candidate
+beat a stronger one listed later, and the on-chain audit budget was
+spent in arrival order. Now the pipeline is filter → **rank** →
+audit in ranked order until the limit passes:
+
+- **Rubric score 0–10**: liquidity depth (liq/mcap, 0–3), turnover
+  (vol24/mcap, 0–3), freshness (pair age, 0–2), momentum calm
+  (h1/m5 in sane bands, 0–2). Every component is reported.
+- **Missing data is named, not assumed good**: a pump.fun bonding
+  curve reports no USD liquidity, so that component scores a
+  neutral 1.0 and `liq` is listed under `missing`.
+- **Threshold + quota**: `discovery.min_score` (example: 3.0) drops
+  weak candidates with the drop counted; `discovery.max_per_dex`
+  (example: 2) stops one dex filling every slot.
+- **Dedup by mint** (duplicates merged, best score kept);
+  same-symbol different-mint copycat clusters are reported, not
+  hidden. Order is deterministic: score, then volume, then mint.
+- Malformed stats (NaN, negative mcap, bool) raise an error naming
+  the mint instead of being ranked as if fine.
+
+Scoring is a heuristic ordering aid, not a prediction. See
+`examples/ranking-sample.txt` (fictional candidates).
 
 ## Known findings (from the live bot, Nov 2026)
 

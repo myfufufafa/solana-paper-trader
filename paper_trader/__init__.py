@@ -4,4 +4,4 @@ Stdlib-only. No real money, no wallet, no private keys — every fill is
 simulated at live Dexscreener prices with slippage + network fee.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
