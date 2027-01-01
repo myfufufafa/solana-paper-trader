@@ -27,6 +27,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from paper_trader.config_check import (  # noqa: E402
+    render_config_text, validate_config)
 from paper_trader.discovery import fetch_pair_stats, scan_new_coins  # noqa: E402
 from paper_trader.journal import log_trade  # noqa: E402
 from paper_trader.paper import PaperWallet  # noqa: E402
@@ -218,6 +220,9 @@ def main():
                          "(default trades-paper.csv), no network")
     ap.add_argument("--report-format", choices=("text", "json"),
                     default="text")
+    ap.add_argument("--check-config", action="store_true",
+                    help="validate the config file and exit "
+                         "(0 = ok, 1 = errors), no network")
     ap.add_argument("--compare-journals", nargs=2,
                     metavar=("BEFORE", "AFTER"),
                     help="compare two journal snapshots: append-only "
@@ -253,7 +258,26 @@ def main():
             print(render_compare_text(result), end="")
         return 0
 
-    cfg = load_config(args.config)
+    try:
+        cfg = load_config(args.config)
+    except (OSError, ValueError) as e:
+        print(f"config load failed: {e}", file=sys.stderr)
+        return 1
+    report = validate_config(cfg)
+    if args.check_config:
+        if args.report_format == "json":
+            print(json.dumps(report, indent=2))
+        else:
+            print(render_config_text(report), end="")
+        return 0 if report["ok"] else 1
+    if not report["ok"]:
+        # Fail fast: a contradictory config would otherwise run
+        # forever doing nothing (or busy-loop the price API).
+        print(render_config_text(report), end="", file=sys.stderr)
+        return 1
+    for w in report["warnings"]:
+        print(f"config warning {w['path']}: {w['message']}",
+              file=sys.stderr)
     log = setup_logging(cfg.get("loop", {}).get("log_file"))
 
     if args.scan_once or args.demo:

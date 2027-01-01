@@ -1,0 +1,11 @@
+# Fictional broken config, checked offline:
+#   python3 run.py --check-config --config broken.json
+# (tp1_pct 0.6 above tp2_pct 0.5, min_mcap above max_mcap,
+#  poll_seconds 0, and a typo'd key the code would ignore)
+ERROR   discovery.min_mcap_usd: min_mcap_usd 999999 > max_mcap_usd 500000 — no token can ever pass
+ERROR   loop.poll_seconds: must be > 0, got 0
+ERROR   strategy.tp1_pct: tp1_pct 0.6 >= tp2_pct 0.5 — the runner target must be above TP1 or TP2 can never trigger first
+warning strategy.tp1_pcnt: unknown key — code ignores it (typo?)
+config INVALID: 3 error(s), 1 warning(s)
+# exit code 1; the trading loop refuses to start on this config.
+# A clean config prints: config OK (0 warning(s))  (exit 0)

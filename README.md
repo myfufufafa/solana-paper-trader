@@ -45,6 +45,7 @@ New-coin momentum, small and disciplined:
 ```bash
 cp config.example.json config.json   # edit thresholds if you like
 python3 run.py --self-test           # logic tests, no network
+python3 run.py --check-config        # validate config.json, no network
 python3 run.py --report              # journal performance report
 python3 run.py --compare-journals old.csv trades-paper.csv  # history check
 python3 run.py --scan-once          # one live discovery scan
@@ -74,6 +75,7 @@ Logs to `logs/bot.log`, trades to `trades-paper.csv`, discipline state to
 | `paper_trader/journal.py` | CSV trade journal |
 | `paper_trader/report.py` | Journal performance report (fail-closed parse, per-position PnL) |
 | `paper_trader/review.py` | Journal review compare: append-only growth vs rewritten history |
+| `paper_trader/config_check.py` | Config doctor: fail-fast validation before the loop starts |
 
 ## Tests
 
@@ -82,7 +84,7 @@ python3 run.py --self-test
 # or: python3 -m unittest discover -s tests -v
 ```
 
-82 tests, all offline (fixtures only). Live smoke test: `--scan-once`
+103 tests, all offline (fixtures only). Live smoke test: `--scan-once`
 against Dexscreener + a `--demo` buy/sell round-trip.
 
 ## Journal report
@@ -150,6 +152,37 @@ audit in ranked order until the limit passes:
 
 Scoring is a heuristic ordering aid, not a prediction. See
 `examples/ranking-sample.txt` (fictional candidates).
+
+## Config doctor
+
+```bash
+python3 run.py --check-config                 # config.json
+python3 run.py --check-config --config other.json --report-format json
+```
+
+A bad config used to fail late: a missing key crashed inside a poll
+cycle, and a plausible-but-wrong config (`tp1_pct` above `tp2_pct`,
+`min_mcap_usd` above `max_mcap_usd`, `poll_seconds: 0`) ran forever
+doing nothing — or busy-looping the price API. Now the whole config
+is validated offline before startup, and the loop refuses to start
+on errors:
+
+- **Errors** (exit 1): missing required keys/sections, wrong types
+  (`bool` is not a number, `"30"` is not 30), non-finite or
+  out-of-range values, and cross-field contradictions — TP1 >= TP2
+  (checked against code defaults, so `tp1_pct: 0.6` alone still
+  contradicts the default TP2 0.50), trail >= TP1, min mcap > max
+  mcap, trade size larger than the whole paper balance, empty
+  `allowed_dexes`.
+- **Warnings** (exit 0): unknown keys (a typo'd key is silently
+  ignored by the code, so the operator's intent never took effect),
+  slots that can never fill (`max_positions x trade_usd` over the
+  balance), TP1 gains under the round-trip fee floor, very fast
+  polling, `min_score` so high almost nothing can pass.
+- Every finding names its dotted path and the offending value.
+  Validation never mutates the config and never fills in defaults —
+  it judges what the operator actually wrote. See
+  `examples/config-check-sample.txt` (fictional).
 
 ## Known findings (from the live bot, Nov 2026)
 
